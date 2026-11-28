@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#141311" />
+    <title>Gesture FX</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='30' fill='none' stroke='%23e6d8bf' stroke-width='8'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <canvas id="overlay"></canvas>
+
+    <div id="hud" hidden>
+      <div class="corner top-left">
+        <nav class="modes" aria-label="Module">
+          <a href="?focus=frame" data-focus-link="frame"><kbd>1</kbd>Frame</a>
+          <a href="?focus=water" data-focus-link="water"><kbd>2</kbd>Water</a>
+          <a href="?focus=harmony" data-focus-link="harmony"><kbd>3</kbd>Chords</a>
+          <a href="?focus=speech" data-focus-link="speech"><kbd>4</kbd>Speech</a>
+        </nav>
+        <div class="status">
+          <div class="chip" data-show="frame"><span class="label">Frames</span><span id="hud-mode"></span></div>
+          <div class="chip" data-show="frame"><span class="label">Effect</span><span id="hud-effect"></span></div>
+          <div class="chip" data-show="harmony"><span class="label">Set</span><span id="hud-set"></span></div>
+          <div class="chip" data-show="harmony"><span class="label">Key</span><span id="hud-key"></span></div>
+        </div>
+      </div>
+
+      <div class="corner top-right">
+        <div class="chip fps"><span id="hud-fps">--</span><span class="label">fps</span></div>
+        <button id="btn-shot" class="icon-btn" title="Screenshot (S)" aria-label="Save screenshot">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.4-2h5.8l1.4 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        </button>
+        <button id="btn-help" class="icon-btn" title="Help (?)" aria-label="Toggle help">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.4 2.4 0 1 1 3.4 2.2c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.6" r=".4"/></svg>
+        </button>
+      </div>
+
+      <div id="chords" data-show="harmony"></div>
+
+      <div id="help" class="panel" hidden>
+        <div data-show="frame">
+          <h2>Frame</h2>
+          <dl>
+            <dt>Index + middle out, both hands</dt><dd>Lines join the fingertips; inside gets the effect. Turn one hand over and the frame becomes two triangles.</dd>
+            <dt>Thumb touches pinky</dt><dd>Next effect: Sketch, Duotone, Neon, 1-bit, Pixel, Glitch, Thermal.</dd>
+            <dt>Fist</dt><dd>One frame or two.</dd>
+            <dt>Ring finger out too</dt><dd>In two-frame mode, a second frame with another effect.</dd>
+          </dl>
+          <p class="keys"><kbd>E</kbd> effect <kbd>M</kbd> frames <kbd>U</kbd> hide controls <kbd>H</kbd> skeleton <kbd>D</kbd> debug <kbd>S</kbd> screenshot</p>
+        </div>
+        <div data-show="water">
+          <h2>Water</h2>
+          <dl>
+            <dt>Move straight fingers</dt><dd>Stir the water; a faster swipe leaves a bigger wake.</dd>
+            <dt>Pinch</dt><dd>Drop a pebble.</dd>
+            <dt>Click</dt><dd>Drop a pebble there.</dd>
+          </dl>
+          <p class="keys"><kbd>L</kbd> light <kbd>U</kbd> hide controls <kbd>N</kbd> drop sound <kbd>H</kbd> skeleton <kbd>D</kbd> debug <kbd>S</kbd> screenshot</p>
+        </div>
+        <div data-show="harmony">
+          <h2>Chords</h2>
+          <dl>
+            <dt>Pinch thumb + any finger</dt><dd>Play that finger's chord, either hand; hold to sustain.</dd>
+            <dt>Pinch with the other hand</dt><dd>Glide to the next chord.</dd>
+            <dt>Hand low, middle, high</dt><dd>Triad, 7th, 9th.</dd>
+          </dl>
+          <p class="keys"><kbd>C</kbd> chord set <kbd>↑</kbd><kbd>↓</kbd> key <kbd>A</kbd> arpeggio <kbd>H</kbd> skeleton <kbd>D</kbd> debug <kbd>S</kbd> screenshot</p>
+        </div>
+        <div data-show="speech">
+          <h2>Speech</h2>
+          <dl>
+            <dt>Left thumb + index, middle, ring</dt><dd><i>i</i> · <i>love</i> · <i>you</i></dd>
+            <dt>Right thumb + index, middle</dt><dd><i>so</i> · <i>much</i></dd>
+            <dt>Thumb + pinky</dt><dd>Left: bubble hearts in warm light. Right: cloud hearts.</dd>
+          </dl>
+          <p class="keys"><kbd>U</kbd> hide controls <kbd>H</kbd> skeleton <kbd>D</kbd> debug <kbd>S</kbd> screenshot</p>
+        </div>
+        <p class="keys switch"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> switch module</p>
+      </div>
+
+      <div id="debug" class="panel" hidden></div>
+      <div id="toast"><div id="toast-title"></div><div id="toast-sub"></div></div>
+      <div id="flash"></div>
+    </div>
+
+    <div id="start">
+      <div class="start-card">
+        <p class="eyebrow">Gesture FX</p>
+        <h1 data-show="frame">Frame the world with your hands.</h1>
+        <h1 data-show="water">Touch the water.</h1>
+        <h1 data-show="harmony">Play chords in the air.</h1>
+        <h1 data-show="speech">Say it with your fingers.</h1>
+
+        <nav class="picker" aria-label="Choose a module">
+          <a href="?focus=frame" data-focus-link="frame"><span>01</span>Frame</a>
+          <a href="?focus=water" data-focus-link="water"><span>02</span>Water</a>
+          <a href="?focus=harmony" data-focus-link="harmony"><span>03</span>Chords</a>
+          <a href="?focus=speech" data-focus-link="speech"><span>04</span>Speech</a>
+        </nav>
+
+        <ul data-show="frame">
+          <li>Hold out <b>index and middle</b> on each hand; lines join the fingertips</li>
+          <li>Inside turns to sketch, duotone, neon, 1-bit, pixels, glitch or heat</li>
+          <li><b>Thumb to pinky</b> switches the effect, a <b>fist</b> adds a second frame</li>
+        </ul>
+        <ul data-show="water">
+          <li><b>Move your fingers</b> through the picture to stir the water</li>
+          <li><b>Pinch</b> to drop a pebble</li>
+          <li><b>L</b> changes the light, <b>U</b> shows the controls</li>
+        </ul>
+        <ul data-show="harmony">
+          <li><b>Pinch</b> thumb and any finger, either hand, to play a chord</li>
+          <li><b>Hold</b> to sustain; pinch with the other hand to change chord</li>
+          <li><b>Raise your hand</b> for richer chords; <b>C</b> for another set</li>
+        </ul>
+        <ul data-show="speech">
+          <li><b>Left hand</b>, thumb to index, middle, ring: <i>i love you</i></li>
+          <li><b>Right hand</b>, thumb to index, middle: <i>so much</i></li>
+          <li><b>Thumb to pinky</b>: bubble hearts on the left, cloud hearts on the right</li>
+        </ul>
+
+        <button id="btn-start">Start camera</button>
+        <p id="start-status">Needs camera access. Everything runs in your browser; nothing is uploaded.</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
