@@ -4,11 +4,14 @@
 //   water    straightened fingers stir the water, a pinch drops a pebble
 //   harmony  pinches play chords with both hands
 //   speech   pinches say words ("I love you" / "so much"), the pinky bursts hearts
+//   mirror   breath fogs the mirror, a pinch writes through the fog, a fist wipes it
 
 import { CONFIG, FINGERS, FOCUS, type Finger } from './config';
 import { buildChord, keyName, type Chord, type Level } from './audio/chords';
 import type { Harmony } from './audio/harmony';
 import type { Sfx } from './audio/sfx';
+import type { BreathMic } from './audio/breath';
+import type { MouthTracker } from './tracking/face';
 import { speak } from './audio/speech';
 import type { Overlay } from './render/overlay';
 import type { Stage } from './render/scene';
@@ -54,6 +57,24 @@ export class Controller {
   /** Which fingertips (thumb..pinky) were in the water last frame, per hand. */
   private inWater: Record<Side, boolean[]> = { left: [false, false, false, false, false], right: [false, false, false, false, false] };
 
+  /** Mirror: the microphone (null = denied or not asked), manual fog (F / Breathe button),
+   *  each hand's pen point while writing and palm while wiping, the mouse pen, hints shown. */
+  private breath: BreathMic | null = null;
+  /** Mirror: finds the mouth, where breath lands (null = unavailable). */
+  mouth: MouthTracker | null = null;
+  private manualFog = false;
+  private manualHeldS = 0;
+  private pen: Record<Side, Point | null> = { left: null, right: null };
+  private penDown: Record<Side, boolean> = { left: false, right: false };
+  private wipeAt: Record<Side, Point | null> = { left: null, right: null };
+  private mouse: { pos: Point; wipe: boolean } | null = null;
+  private hinted = { write: false };
+
+  /** Mirror: is this hand writing (for the cursor)? */
+  isWriting(side: Side): boolean {
+    return this.penDown[side];
+  }
+
   private now = 0;
   /** Thumb-to-pinky switch: touching now (per hand), and when the next switch may happen. */
   private pinkyTouch: Record<Side, boolean> = { left: false, right: false };
@@ -82,6 +103,12 @@ export class Controller {
         d.stage.waterDrop(e.pos, P.radius, P.strength);
         if (this.dropSound) d.sfx.drip();
       });
+      return;
+    }
+
+    if (FOCUS === 'mirror') {
+      // Everything happens in update(): breath, writing and wiping are continuous.
+      d.hud.setMode('Mirror · 雾镜');
       return;
     }
 
@@ -185,12 +212,137 @@ export class Controller {
   update(dt: number, nowMs: number): void {
     this.now = nowMs;
     if (FOCUS === 'water') this.wakes(dt);
+    else if (FOCUS === 'mirror') this.updateMirror(dt);
     else if (FOCUS === 'harmony') {
       this.d.harmony.update();
       this.updateChordStrip();
     } else if (FOCUS === 'frame') {
       this.updateFrame(dt, nowMs);
       this.pinkySwitch(nowMs);
+    }
+  }
+
+  // ---- mirror ------------------------------------------------------------------------
+
+  /** The microphone for breath, once (and if) it was granted. */
+  setBreathMic(mic: BreathMic | null): void {
+    this.breath = mic;
+    this.d.hud.setBreath(mic ? 'idle' : 'off');
+    this.d.hud.toast('Breathe on the mirror', mic ? 'blow toward the screen' : 'no microphone · hold F to fog it', 3200);
+  }
+
+  /** Hold to fog the mirror by hand (F key, Breathe button, or when there is no microphone). */
+  setManualFog(on: boolean): void {
+    this.manualFog = on;
+  }
+
+  /** Fog the whole mirror at once (G). */
+  fogAll(): void {
+    this.d.stage.fog.fogAll(0.9);
+  }
+
+  /** Wipe the whole mirror clean (R, or the Clear button). */
+  clearMirror(): void {
+    this.d.stage.fog.clear();
+  }
+
+  /** Mouse or touch: drag to write, with Shift (or a second button) to wipe. */
+  pointer(kind: 'down' | 'move' | 'up', pos: Point, wipe = false): void {
+    if (FOCUS !== 'mirror') return;
+    const fog = this.d.stage.fog;
+    const M = CONFIG.mirror;
+    if (kind === 'up') {
+      this.mouse = null;
+      return;
+    }
+    if (kind === 'down') this.mouse = { pos, wipe };
+    if (!this.mouse) return;
+    if (this.mouse.wipe) fog.wipe(this.mouse.pos, pos, M.wipe.minRadius * 1.4, M.wipe.strength);
+    else fog.write(this.mouse.pos, pos, M.write.width);
+    this.mouse.pos = pos;
+  }
+
+  private updateMirror(dt: number): void {
+    const M = CONFIG.mirror;
+    const fog = this.d.stage.fog;
+
+    // Breath: the microphone, or fog held by hand. The patch spreads the longer it lasts.
+    let amount = 0;
+    let heldS = 0;
+    if (this.breath) {
+      const gate = this.breath.update(dt * 1000);
+      amount = gate.strength;
+      heldS = gate.heldS;
+      this.d.hud.setBreath(gate.on ? 'on' : 'idle');
+    }
+    if (this.manualFog) {
+      this.manualHeldS += dt;
+      amount = Math.max(amount, M.breath.manual);
+      heldS = Math.max(heldS, this.manualHeldS);
+    } else {
+      this.manualHeldS = 0;
+    }
+    if (amount > 0.01) {
+      const B = M.breath;
+      const spread = Math.min(1, heldS / B.spreadS);
+      let radius = B.radius[0] + (B.radius[1] - B.radius[0]) * spread;
+      // On the mouth if a face was seen recently (bigger when the face is closer).
+      let centre = B.centre;
+      const mouth = this.mouth?.mouth;
+      if (mouth && this.now - mouth.seenAt < 1500) {
+        centre = { x: mouth.pos.x, y: mouth.pos.y + B.belowMouth };
+        radius *= Math.min(B.faceScale[1], Math.max(B.faceScale[0], mouth.faceSize / B.faceSizeRef));
+      }
+      fog.breathe(centre, radius, amount * B.rate * dt);
+    }
+
+    // Hands: a fist wipes; thumb + index (only) writes. The pen has its own, stricter
+    // thresholds (mirror.write.enter / exit), and a fist always wins.
+    const W = M.write;
+    for (const side of ['left', 'right'] as Side[]) {
+      const hand = this.d.gestures.hands[side];
+      if (!hand.present) {
+        this.penDown[side] = false;
+        this.pen[side] = null;
+        this.wipeAt[side] = null;
+        continue;
+      }
+      if (hand.fist) {
+        this.penDown[side] = false;
+        this.pen[side] = null;
+        const at = { ...hand.palm };
+        const radius = Math.max(M.wipe.minRadius, hand.size * M.wipe.radius);
+        fog.wipe(this.wipeAt[side] ?? at, at, radius, M.wipe.strength);
+        this.wipeAt[side] = at;
+        continue;
+      }
+      this.wipeAt[side] = null;
+
+      const dist = hand.pinchDist.index;
+      if (this.penDown[side]) {
+        if (dist > W.exit) this.penDown[side] = false;
+      } else {
+        // The index must be the finger touching the thumb, not just the nearest of several.
+        const others = Math.min(hand.pinchDist.middle, hand.pinchDist.ring, hand.pinchDist.pinky);
+        if (dist < W.enter && dist < others) this.penDown[side] = true;
+      }
+      if (!this.penDown[side] || hand.landmarks.length < 21) {
+        this.pen[side] = null;
+        continue;
+      }
+      const lm = hand.landmarks;
+      const target = { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 };
+      const last = this.pen[side];
+      const k = 1 - W.smoothing;
+      const next = last ? { x: last.x + (target.x - last.x) * k, y: last.y + (target.y - last.y) * k } : target;
+      fog.write(last ?? next, next, W.width);
+      this.pen[side] = next;
+    }
+
+    // Once there is fog to play with, say how.
+    if (!this.hinted.write && fog.totalAdded > 1.5) {
+      this.hinted.write = true;
+      this.d.hud.toast('Pinch to write', 'make a fist to wipe', 3200);
     }
   }
 

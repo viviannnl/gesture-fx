@@ -1,5 +1,5 @@
 // Bloom helpers. MODE 0: pick out the bright parts (soft knee) while shrinking the image.
-// MODE 1: one direction of a 9-tap Gaussian blur.
+// MODE 1: one direction of a 9-tap Gaussian blur. MODE 2: plain 4-tap shrink (no threshold).
 
 varying vec2 vUv;
 uniform sampler2D uSource;
@@ -9,12 +9,16 @@ uniform float uThreshold;
 uniform int uMode;
 
 void main() {
-  if (uMode == 0) {
+  if (uMode != 1) {
     vec2 o = uTexel;
     vec3 c = (
       texture2D(uSource, vUv + vec2(-o.x, -o.y)).rgb + texture2D(uSource, vUv + vec2(o.x, -o.y)).rgb +
       texture2D(uSource, vUv + vec2(-o.x, o.y)).rgb + texture2D(uSource, vUv + vec2(o.x, o.y)).rgb
     ) * 0.25;
+    if (uMode == 2) {
+      gl_FragColor = vec4(c, 1.0);
+      return;
+    }
     float l = max(c.r, max(c.g, c.b));
     float knee = 0.2;
     float soft = clamp(l - uThreshold + knee, 0.0, 2.0 * knee);

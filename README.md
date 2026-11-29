@@ -1,15 +1,16 @@
 # Gesture FX
 
 Bend your webcam with your hands. A browser-only toy: it tracks both hands; framing,
-pinches and finger movement drive picture effects, water, chords and words. No backend;
+pinches and finger movement drive picture effects, water, chords, words and a foggy mirror. No backend;
 nothing leaves your machine.
 
 Built with Vite + TypeScript, MediaPipe `HandLandmarker`, Three.js and Tone.js.
 
-> **Four features, one at a time.** `focus` in `src/config.ts` picks what runs: `'frame'`
-> (default: hand-frame effects), `'water'` (touchable water), `'harmony'` (chords) or
-> `'speech'` (words and hearts). Add `?focus=water` (or `frame`, `harmony`, `speech`) to the
-> URL to switch without editing code. In the app, the switcher at the top left (or keys `1`–`4`)
+> **Five features, one at a time.** `focus` in `src/config.ts` picks what runs: `'frame'`
+> (default: hand-frame effects), `'water'` (touchable water), `'harmony'` (chords),
+> `'speech'` (words and hearts) or `'mirror'` (foggy mirror). Add `?focus=water` (or `frame`,
+> `harmony`, `speech`, `mirror`) to the URL to switch without editing code. In the app, the
+> switcher at the top left (or keys `1`–`5`)
 > changes module; the page reloads to the start screen of that module (one click to start, since
 > the browser only allows sound after a click).
 
@@ -97,6 +98,25 @@ Built with Vite + TypeScript, MediaPipe `HandLandmarker`, Three.js and Tone.js.
   and which hand makes which in `heartStyle`.
 - Keys: `U` show or hide the controls · `H` skeleton · `D` debug · `S` screenshot.
 
+## Mirror (focus mode)
+
+A bathroom mirror that steams up. Open with `?focus=mirror`; it asks for the camera and the
+microphone (the mic only listens for breath, and the mirror works without it).
+
+- **Blow toward the screen**: the glass fogs up in front of your mouth (found with MediaPipe face
+  detection; the middle of the screen if no face is seen), spreading the longer you blow, and
+  bigger when you're closer; blow again for thicker fog. The fog stays until you clear it.
+- **Pinch thumb + index**: write or draw through the fog with the pinch point.
+- **Make a fist and move it**: wipe the fog away, softly, with a little residue.
+- The *Breath* chip lights up while breath is heard. No mic, or it doesn't hear you? Hold the
+  **Breathe** button or `F`. `G` fogs the whole mirror, `R` (or **Clear**) wipes it clean.
+- Mouse: drag to write, Shift-drag or right-drag to wipe.
+- Only thumb + index writes (other fingers do nothing), with stricter thresholds than the other
+  modules: `mirror.write.enter` / `exit`.
+- Breath detection is a heuristic: loud (relative to the room's noise floor) and without a pitch
+  (unlike speech or music), held for a moment. Tune it in `mirror.mic`; press `D` to see the
+  live `rms`, `voiced` and `floor`. Line width, wipe size and fog speed are in `mirror`.
+
 ## Run it
 
 ```bash
@@ -126,14 +146,14 @@ Everything tunable is in [`src/config.ts`](src/config.ts).
 camera ─► HandLandmarker ─► One Euro filter ─► gestures.ts / frame.ts / fingers.ts ─► modes.ts
                                                                                    │
 pass 1: mirrored camera ─► texture                                                 ▼
-pass 2: water ─► effect inside the hand frame ─► screen    (water: + bloom + grade)
+pass 2: water or foggy mirror ─► effect inside the hand frame ─► screen    (water: + bloom + grade)
 overlay (2D canvas): skeleton, words, caption, hearts
 ```
 
 - `src/tracking/` hand tracking, smoothing, gesture state machine, frame and finger detection
   (pure logic, unit-tested)
-- `src/render/` Three.js stage, water simulation, GLSL in `shaders/`, 2D overlay
-- `src/audio/` sound effects, chords and harmony, speech
+- `src/render/` Three.js stage, water simulation, fog mask, GLSL in `shaders/`, 2D overlay
+- `src/audio/` sound effects, chords and harmony, speech, breath detection
 - `src/modes.ts` maps gestures to actions per focus and mode
 
 Dev helpers: `?src=<image or video url>` replaces the camera with a file, and in dev mode

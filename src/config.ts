@@ -3,7 +3,7 @@
 export type Finger = 'index' | 'middle' | 'ring' | 'pinky';
 export const FINGERS: Finger[] = ['index', 'middle', 'ring', 'pinky'];
 
-export type Focus = 'frame' | 'water' | 'harmony' | 'speech';
+export type Focus = 'frame' | 'water' | 'harmony' | 'speech' | 'mirror';
 type RGB = [number, number, number];
 
 /** A colour grade plus the lighting the water reflects. */
@@ -49,6 +49,9 @@ export const CONFIG = {
     wasmUrl: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm',
     handModel:
       'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+    /** Mirror focus only: finds the mouth, so breath fogs the glass in front of it. */
+    faceModel:
+      'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
   },
 
   camera: { width: 1280, height: 720 },
@@ -209,7 +212,7 @@ export const CONFIG = {
   },
 
   /** One feature at a time: 'frame' = hand-frame effects, 'water' = touchable water,
-   *  'harmony' = chords, 'speech' = words and hearts. `?focus=water` in the URL overrides it. */
+   *  'harmony' = chords, 'speech' = words and hearts, 'mirror' = foggy mirror. `?focus=water` in the URL overrides it. */
   focus: 'frame' as Focus,
 
   water: {
@@ -307,6 +310,65 @@ export const CONFIG = {
     ] as Look[],
   },
 
+  /**
+   * Foggy mirror: breath (microphone) fogs the glass, a pinch writes through the fog, a fist
+   * wipes it. Sizes are in screen heights unless noted.
+   */
+  mirror: {
+    /** Fog mask resolution: pixels along the long side of the screen. */
+    maskSize: 640,
+    breath: {
+      /** Fog added per second of full-strength breath at the middle of the breath patch. */
+      rate: 3.5,
+      /** Where breath lands when no face is found (screen fraction). With a face, it lands on
+       *  the mouth (src/tracking/face.ts), slightly below it, as breath drifts down. */
+      centre: { x: 0.5, y: 0.52 },
+      belowMouth: 0.04,
+      /** Run face detection every this many camera frames. */
+      faceEveryNFrames: 3,
+      /** The breath patch grows from radius[0] to radius[1] over spreadS of steady breath,
+       *  scaled by how close the face is: faceSize / faceSizeRef, clamped to faceScale.
+       *  (faceSize = eyes-to-mouth x 3 in screen heights; ~0.75 sitting at a laptop.) */
+      radius: [0.5, 1.4] as [number, number],
+      spreadS: 2.5,
+      faceSizeRef: 0.75,
+      faceScale: [0.9, 1.35] as [number, number],
+      /** Manual fog (hold F, or the Breathe button) at this strength. */
+      manual: 0.8,
+    },
+    /** Microphone breath detection (src/audio/breath.ts). Breath is noise: loud compared with
+     *  the room, and without a pitch (speech, singing and music have one). */
+    mic: {
+      /** Ignore anything quieter than this RMS, whatever the room. (A quiet room is ~0.001,
+       *  a gentle breath into a MacBook mic 0.02-0.03, blowing hard ~0.1.) */
+      minRms: 0.006,
+      /** Must be this many times louder than the room's noise floor. */
+      floorRatio: 3,
+      /** Voicing (0 = noise, 1 = clear pitch) below which it counts as breath. */
+      maxVoicing: 0.45,
+      /** Breath must last this long to start fogging, and be gone this long to stop. */
+      onMs: 140,
+      offMs: 260,
+      /** How fast the noise floor follows the room (seconds), only while not blowing. */
+      floorTauS: 3,
+      /** For this long after the mic opens, only learn the room's noise: no breath, no fog. */
+      warmupS: 3,
+      /** A "breath" longer than this is steady room noise (a fan): the floor rises to meet it. */
+      maxBreathS: 5,
+    },
+    /** Pinch writing: stroke width, and how much the pen point is smoothed (0 = none, 0.9 = heavy). */
+    write: {
+      width: 0.02,
+      smoothing: 0.5,
+      /** Only thumb + index writes, with its own, stricter thresholds than other modules
+       *  (thumb-to-index distance ÷ hand size): pen down below `enter`, up above `exit`. */
+      enter: 0.21,
+      exit: 0.21,
+    },
+    /** Fist wiping: radius in hand sizes (at least `minRadius`), and how much fog each pass removes. */
+    wipe: { radius: 0.95, minRadius: 0.07, strength: 0.8 },
+  },
+
   audio: { masterDb: -8 },
 
   quality: {
@@ -321,5 +383,6 @@ export const CONFIG = {
 /** The active focus: `?focus=` in the URL wins over `CONFIG.focus`. */
 export const FOCUS: Focus = (() => {
   const fromUrl = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('focus') : null;
-  return fromUrl === 'frame' || fromUrl === 'water' || fromUrl === 'harmony' || fromUrl === 'speech' ? fromUrl : CONFIG.focus;
+  const all: Focus[] = ['frame', 'water', 'harmony', 'speech', 'mirror'];
+  return all.includes(fromUrl as Focus) ? (fromUrl as Focus) : CONFIG.focus;
 })();

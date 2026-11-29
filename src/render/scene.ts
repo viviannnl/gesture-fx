@@ -1,6 +1,7 @@
 // Three.js stage: full-screen passes.
 //   1. composite: the mirrored camera -> render target
-//   2. post:      the water (water focus), plus the effect inside the hand frame
+//   2. post:      the water (water focus) or the foggy mirror (mirror focus, which first
+//                 blurs the scene into the bloom targets), plus the effect inside the hand frame
 //   3. bloom:     bright parts, shrunk and blurred (small targets)       } water focus only
 //   4. final:     glow + colour grade + vignette + grain -> screen       }
 
@@ -15,6 +16,7 @@ import postFrag from './shaders/post.glsl?raw';
 import bloomFrag from './shaders/bloom.glsl?raw';
 import finalFrag from './shaders/final.glsl?raw';
 import { WaterSim } from './water';
+import { FogField } from './fog';
 
 /** Bloom works at this fraction of the screen resolution. */
 const BLOOM_SCALE = 0.25;
@@ -34,6 +36,9 @@ export class Stage {
   /** The simulated water covers the picture (water focus). */
   readonly waterOn = FOCUS === 'water';
   readonly water: WaterSim;
+  /** The foggy mirror (mirror focus). */
+  readonly mirrorOn = FOCUS === 'mirror';
+  readonly fog = new FogField();
 
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -45,6 +50,8 @@ export class Stage {
 
   private postTarget: THREE.WebGLRenderTarget;
   private bloomTargets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+  /** Mirror: the scene at 1/12 size, blurred, for the fog (no ghosting from wide blur taps). */
+  private fogTargets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private bloom: THREE.ShaderMaterial;
   private final: THREE.ShaderMaterial;
   private lastTime = 0;
@@ -70,6 +77,10 @@ export class Stage {
     this.target = new THREE.WebGLRenderTarget(2, 2, targetOptions);
     this.postTarget = new THREE.WebGLRenderTarget(2, 2, targetOptions);
     this.bloomTargets = [
+      new THREE.WebGLRenderTarget(2, 2, { ...targetOptions, type: THREE.HalfFloatType }),
+      new THREE.WebGLRenderTarget(2, 2, { ...targetOptions, type: THREE.HalfFloatType }),
+    ];
+    this.fogTargets = [
       new THREE.WebGLRenderTarget(2, 2, { ...targetOptions, type: THREE.HalfFloatType }),
       new THREE.WebGLRenderTarget(2, 2, { ...targetOptions, type: THREE.HalfFloatType }),
     ];
@@ -114,6 +125,10 @@ export class Stage {
         uSunColor: { value: new THREE.Color() },
         uWaterTint: { value: new THREE.Color() },
         uCalmBrightness: { value: CONFIG.water.calmBrightness },
+        uMirrorOn: { value: this.mirrorOn ? 1 : 0 },
+        uFog: { value: this.fog.texture },
+        uFogTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) },
+        uBlur: { value: this.fogTargets[0].texture },
       },
     });
 
@@ -174,6 +189,7 @@ export class Stage {
     const bw = Math.max(2, Math.round(size.x * BLOOM_SCALE));
     const bh = Math.max(2, Math.round(size.y * BLOOM_SCALE));
     for (const t of this.bloomTargets) t.setSize(bw, bh);
+    for (const t of this.fogTargets) t.setSize(Math.max(2, Math.round(size.x / 12)), Math.max(2, Math.round(size.y / 12)));
     this.final.uniforms.uResolution.value.copy(size);
     updateViewport(w, h, this.video.videoWidth, this.video.videoHeight);
     this.composite.uniforms.uCover.value.set(1 / viewport.scaleX, 1 / viewport.scaleY);
@@ -181,6 +197,10 @@ export class Stage {
     this.post.uniforms.uResolution.value.copy(size);
     this.post.uniforms.uPixelScale.value = pixelRatio;
     this.final.uniforms.uAspect.value = viewport.aspect;
+    if (this.mirrorOn) {
+      this.fog.resize(viewport.aspect);
+      this.post.uniforms.uFogTexel.value.set(1 / this.fog.canvas.width, 1 / this.fog.canvas.height);
+    }
     if (this.waterOn && Math.abs(this.water.simAspect - viewport.aspect) > 0.01) {
       this.water.resize(viewport.aspect);
       this.post.uniforms.uWaterTexel.value.copy(this.water.texel);
@@ -250,6 +270,11 @@ export class Stage {
     this.lastTime = nowSec;
     if (this.waterOn) this.water.step(dt);
 
+    if (this.mirrorOn) {
+      this.fog.sync();
+      this.renderBlur();
+    }
+
     const pu = this.post.uniforms;
     pu.uWater.value = this.water.texture;
     pu.uTime.value = nowSec;
@@ -279,6 +304,33 @@ export class Stage {
       pu[`uFrame${n}Fx`].value = f.fx;
       if (f.alpha > 0) (pu[`uFrame${n}`].value as THREE.Vector2[]).forEach((v, i) => v.set(f.corners[i].x, 1 - f.corners[i].y));
     });
+  }
+
+  /** The scene, shrunk and blurred wide, into fogTargets[0] (for the fog). */
+  private renderBlur(): void {
+    const r = this.renderer;
+    const b = this.bloom.uniforms;
+    const [a, c] = this.bloomTargets;
+    this.quad.material = this.bloom;
+    const pass = (source: THREE.WebGLRenderTarget, target: THREE.WebGLRenderTarget, mode: number, dx: number, dy: number) => {
+      b.uSource.value = source.texture;
+      b.uTexel.value.set(1 / source.width, 1 / source.height);
+      b.uMode.value = mode;
+      b.uDirection.value.set(dx, dy);
+      r.setRenderTarget(target);
+      r.render(this.scene, this.camera);
+    };
+    // Shrink in steps (full -> 1/4 -> 1/12), blurring a little at each size: small, dense blur
+    // taps at low resolution give a wide, smooth blur without ghost copies.
+    const [f0, f1] = this.fogTargets;
+    pass(this.target, a, 2, 0, 0);
+    pass(a, c, 1, 1, 0);
+    pass(c, a, 1, 0, 1);
+    pass(a, f0, 2, 0, 0);
+    pass(f0, f1, 1, 1, 0);
+    pass(f1, f0, 1, 0, 1);
+    pass(f0, f1, 1, 1.5, 0);
+    pass(f1, f0, 1, 0, 1.5);
   }
 
   private renderBloom(): void {

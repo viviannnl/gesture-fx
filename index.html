@@ -19,16 +19,20 @@
           <a href="?focus=water" data-focus-link="water"><kbd>2</kbd>Water</a>
           <a href="?focus=harmony" data-focus-link="harmony"><kbd>3</kbd>Chords</a>
           <a href="?focus=speech" data-focus-link="speech"><kbd>4</kbd>Speech</a>
+          <a href="?focus=mirror" data-focus-link="mirror"><kbd>5</kbd>Mirror</a>
         </nav>
         <div class="status">
           <div class="chip" data-show="frame"><span class="label">Frames</span><span id="hud-mode"></span></div>
           <div class="chip" data-show="frame"><span class="label">Effect</span><span id="hud-effect"></span></div>
           <div class="chip" data-show="harmony"><span class="label">Set</span><span id="hud-set"></span></div>
           <div class="chip" data-show="harmony"><span class="label">Key</span><span id="hud-key"></span></div>
+          <div class="chip breath" data-show="mirror"><span class="label">Breath</span><span id="hud-breath">Listening</span></div>
         </div>
       </div>
 
       <div class="corner top-right">
+        <button id="btn-breathe" class="text-btn" data-show="mirror" title="Hold to fog the mirror (F)">Breathe</button>
+        <button id="btn-clear" class="text-btn" data-show="mirror" title="Wipe the mirror clean (R)">Clear</button>
         <div class="chip fps"><span id="hud-fps">--</span><span class="label">fps</span></div>
         <button id="btn-shot" class="icon-btn" title="Screenshot (S)" aria-label="Save screenshot">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.4-2h5.8l1.4 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -78,7 +82,17 @@
           </dl>
           <p class="keys"><kbd>U</kbd> hide controls <kbd>H</kbd> skeleton <kbd>D</kbd> debug <kbd>S</kbd> screenshot</p>
         </div>
-        <p class="keys switch"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> switch module</p>
+        <div data-show="mirror">
+          <h2>Mirror</h2>
+          <dl>
+            <dt>Blow toward the screen</dt><dd>Fog the glass. Keep blowing and it spreads; blow again for thicker fog.</dd>
+            <dt>Pinch thumb + index</dt><dd>Write or draw through the fog.</dd>
+            <dt>Make a fist and move it</dt><dd>Wipe the fog away.</dd>
+            <dt>Mouse</dt><dd>Drag to write, Shift-drag or right-drag to wipe.</dd>
+          </dl>
+          <p class="keys"><kbd>F</kbd> hold to fog <kbd>G</kbd> fog all <kbd>R</kbd> clear <kbd>U</kbd> hide controls <kbd>H</kbd> skeleton <kbd>D</kbd> debug <kbd>S</kbd> screenshot</p>
+        </div>
+        <p class="keys switch"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> switch module</p>
       </div>
 
       <div id="debug" class="panel" hidden></div>
@@ -93,12 +107,14 @@
         <h1 data-show="water">Touch the water.</h1>
         <h1 data-show="harmony">Play chords in the air.</h1>
         <h1 data-show="speech">Say it with your fingers.</h1>
+        <h1 data-show="mirror">Breathe on the mirror.</h1>
 
         <nav class="picker" aria-label="Choose a module">
           <a href="?focus=frame" data-focus-link="frame"><span>01</span>Frame</a>
           <a href="?focus=water" data-focus-link="water"><span>02</span>Water</a>
           <a href="?focus=harmony" data-focus-link="harmony"><span>03</span>Chords</a>
           <a href="?focus=speech" data-focus-link="speech"><span>04</span>Speech</a>
+          <a href="?focus=mirror" data-focus-link="mirror"><span>05</span>Mirror</a>
         </nav>
 
         <ul data-show="frame">
@@ -122,8 +138,14 @@
           <li><b>Thumb to pinky</b>: bubble hearts on the left, cloud hearts on the right</li>
         </ul>
 
+        <ul data-show="mirror">
+          <li><b>Blow</b> toward the screen and the glass fogs up</li>
+          <li><b>Pinch</b> thumb and index to write through the fog</li>
+          <li>Make a <b>fist</b> and move it to wipe the fog away</li>
+        </ul>
+
         <button id="btn-start">Start camera</button>
-        <p id="start-status">Needs camera access. Everything runs in your browser; nothing is uploaded.</p>
+        <p id="start-status">Needs camera access<span data-show="mirror"> and the microphone (it only listens for breath)</span>. Everything runs in your browser; nothing is uploaded.</p>
       </div>
     </div>
 

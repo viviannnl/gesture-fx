@@ -3,6 +3,7 @@ import { CONFIG, FOCUS, type Focus } from './config';
 import { startCamera, startTestSource } from './camera';
 import { Harmony } from './audio/harmony';
 import { Sfx } from './audio/sfx';
+import { BreathMic } from './audio/breath';
 import { loadSpeechClips, primeSpeech, speak, speechState } from './audio/speech';
 import { Controller } from './modes';
 import { Overlay } from './render/overlay';
@@ -10,13 +11,14 @@ import { Stage } from './render/scene';
 import { viewport } from './render/viewport';
 import { GestureEngine } from './tracking/gestures';
 import { HandTracker, type TrackedHand } from './tracking/hands';
+import { MouthTracker } from './tracking/face';
 import { Hud } from './ui/hud';
 
 document.body.dataset.focus = FOCUS;
 
 // Module links (start screen and HUD) keep the other URL options (e.g. ?src=) and mark
 // the current module. Switching reloads the page: each module sets itself up at load.
-const FOCUS_KEYS: Focus[] = ['frame', 'water', 'harmony', 'speech'];
+const FOCUS_KEYS: Focus[] = ['frame', 'water', 'harmony', 'speech', 'mirror'];
 const focusUrl = (focus: Focus) => {
   const params = new URLSearchParams(location.search);
   params.set('focus', focus);
@@ -47,12 +49,31 @@ startButton.addEventListener('click', async () => {
       const { words, pronounce } = CONFIG.speech;
       void loadSpeechClips([...words.left, ...words.right].map((w) => pronounce[w] ?? w));
     }
+    // Mirror: the microphone hears breath. Without it the mirror still works (hold F to fog).
+    let mic: Promise<BreathMic | null> = Promise.resolve(null);
+    if (FOCUS === 'mirror') {
+      status('Waiting for microphone permission…');
+      mic = BreathMic.open().catch((err) => {
+        console.warn('microphone unavailable', err);
+        return null;
+      });
+      await mic;
+    }
     status('Waiting for camera permission…');
     const testSrc = new URLSearchParams(location.search).get('src');
     const video = testSrc ? await startTestSource(testSrc) : await startCamera();
     status('Loading hand tracking…');
     const tracker = await HandTracker.create();
-    run(video, tracker);
+    // Mirror: the mouth, so breath fogs the glass in front of it. Optional: without it, the
+    // fog lands in the middle.
+    const mouth =
+      FOCUS === 'mirror'
+        ? await MouthTracker.create().catch((err) => {
+            console.warn('face detection unavailable', err);
+            return null;
+          })
+        : null;
+    run(video, tracker, await mic, mouth);
     startScreen.hidden = true;
   } catch (err) {
     console.error(err);
@@ -69,7 +90,7 @@ startButton.addEventListener('click', async () => {
   }
 });
 
-function run(video: HTMLVideoElement, tracker: HandTracker): void {
+function run(video: HTMLVideoElement, tracker: HandTracker, mic: BreathMic | null, mouth: MouthTracker | null): void {
   const stage = new Stage(document.getElementById('stage') as HTMLCanvasElement, video);
   const overlay = new Overlay(document.getElementById('overlay') as HTMLCanvasElement);
   const hud = new Hud();
@@ -98,7 +119,7 @@ function run(video: HTMLVideoElement, tracker: HandTracker): void {
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const key = e.key.toLowerCase();
-    const n = '1234'.indexOf(key);
+    const n = '12345'.indexOf(key);
     if (n >= 0) {
       if (FOCUS_KEYS[n] !== FOCUS) location.href = focusUrl(FOCUS_KEYS[n]);
       return;
@@ -121,6 +142,12 @@ function run(video: HTMLVideoElement, tracker: HandTracker): void {
       else if (key === 'u') hud.toggleChrome();
     }
     if (FOCUS === 'speech' && key === 'u') hud.toggleChrome();
+    if (FOCUS === 'mirror') {
+      if (key === 'f') controller.setManualFog(true);
+      else if (key === 'g') controller.fogAll();
+      else if (key === 'r') controller.clearMirror();
+      else if (key === 'u') hud.toggleChrome();
+    }
     switch (key) {
       case 'h':
         overlay.showSkeleton = !overlay.showSkeleton;
@@ -143,11 +170,32 @@ function run(video: HTMLVideoElement, tracker: HandTracker): void {
         break;
     }
   });
+  window.addEventListener('keyup', (e) => {
+    if (FOCUS === 'mirror' && e.key.toLowerCase() === 'f') controller.setManualFog(false);
+  });
+  window.addEventListener('blur', () => controller.setManualFog(false));
+  const breatheBtn = document.getElementById('btn-breathe')!;
+  breatheBtn.addEventListener('pointerdown', (e) => {
+    breatheBtn.setPointerCapture(e.pointerId);
+    controller.setManualFog(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    breatheBtn.addEventListener(type, () => controller.setManualFog(false));
+  document.getElementById('btn-clear')!.addEventListener('click', () => controller.clearMirror());
   document.getElementById('btn-shot')!.addEventListener('click', () => (screenshotQueued = true));
   document.getElementById('btn-help')!.addEventListener('click', () => hud.toggleHelp());
+  const toScreen = (e: PointerEvent) => ({ x: e.clientX / viewport.width, y: e.clientY / viewport.height });
   stage.canvas.addEventListener('pointerdown', (e) => {
-    controller.poke({ x: e.clientX / viewport.width, y: e.clientY / viewport.height });
+    controller.poke(toScreen(e));
+    if (FOCUS === 'mirror') {
+      stage.canvas.setPointerCapture(e.pointerId);
+      controller.pointer('down', toScreen(e), e.shiftKey || e.button === 2);
+    }
   });
+  stage.canvas.addEventListener('pointermove', (e) => controller.pointer('move', toScreen(e)));
+  stage.canvas.addEventListener('pointerup', (e) => controller.pointer('up', toScreen(e)));
+  stage.canvas.addEventListener('pointercancel', (e) => controller.pointer('up', toScreen(e)));
+  if (FOCUS === 'mirror') stage.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   const saveScreenshot = () => {
     // Must run right after rendering, while the WebGL back buffer is still intact.
@@ -190,6 +238,7 @@ function run(video: HTMLVideoElement, tracker: HandTracker): void {
       lastVideoTime = video.currentTime;
       videoFrames++;
       if (videoFrames % CONFIG.tracking.handsEveryNFrames === 0) hands = tracker.detect(video, nowMs);
+      if (mouth && videoFrames % CONFIG.mirror.breath.faceEveryNFrames === 1) mouth.detect(video, nowMs);
     }
 
     gestures.update(hands, nowMs, viewport.aspect);
@@ -203,7 +252,7 @@ function run(video: HTMLVideoElement, tracker: HandTracker): void {
 
     hud.updateDebug(
       gestures,
-      `${FOCUS === 'harmony' ? `audio ${harmony.level.toFixed(2)} · ` : ''}raw ${tracker.rawLabels || '--'} · hands ${tracker.delegate} · water ${stage.water.precision} · ${stage.canvas.width}×${stage.canvas.height} · q${qualityStep}`,
+      `${FOCUS === 'harmony' ? `audio ${harmony.level.toFixed(2)} · ` : ''}${mic ? `breath rms ${mic.last.rms.toFixed(3)} voiced ${mic.last.voicing.toFixed(2)} (breath < ${CONFIG.mirror.mic.maxVoicing}) floor ${mic.gate.floor.toFixed(3)} ${mic.gate.on ? 'ON' : 'off'} · ` : ''}raw ${tracker.rawLabels || '--'} · hands ${tracker.delegate} · water ${stage.water.precision} · ${stage.canvas.width}×${stage.canvas.height} · q${qualityStep}`,
       nowMs,
     );
     if (nowMs - lastHudMs > 250) {
@@ -226,12 +275,18 @@ function run(video: HTMLVideoElement, tracker: HandTracker): void {
 
   hud.show();
   if (FOCUS === 'water') hud.toggleChrome(); // start with a clean picture
-  if (FOCUS === 'water') overlay.showSkeleton = false; // H brings it back
+  if (FOCUS === 'water' || FOCUS === 'mirror') overlay.showSkeleton = false; // H brings it back
+  if (FOCUS === 'mirror') {
+    controller.setBreathMic(mic);
+    controller.mouth = mouth;
+    overlay.isWriting = (side) => controller.isWriting(side);
+    hud.isWriting = (side) => controller.isWriting(side);
+  }
   requestAnimationFrame(frame);
 
   if (import.meta.env.DEV) {
     // Console access for simulating gestures, e.g.
     //   __gfx.gestures.bus.emit('pinchStart', { side: 'right', finger: 'index', pos: { x: 0.5, y: 0.5 } })
-    Object.assign(window, { __gfx: { gestures, controller, stage, overlay, harmony, config: CONFIG, speak, speechState } });
+    Object.assign(window, { __gfx: { gestures, controller, stage, overlay, harmony, mouth, config: CONFIG, speak, speechState } });
   }
 }

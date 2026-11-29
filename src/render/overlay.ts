@@ -1,7 +1,7 @@
 // 2D canvas drawn above the WebGL stage: hand skeletons, and in the speech focus the words
 // rising from the fingertips, the caption they build at the bottom, and bursts of hearts.
 
-import { CONFIG } from '../config';
+import { CONFIG, FOCUS } from '../config';
 import type { HandState } from '../tracking/gestures';
 import type { Point } from '../tracking/gestures';
 import type { Side } from '../tracking/hands';
@@ -33,6 +33,8 @@ interface FloatingText {
 
 export class Overlay {
   showSkeleton = true;
+  /** Mirror: whether a hand is writing (the controller's pen state). */
+  isWriting: (side: Side) => boolean = () => false;
   private ctx: CanvasRenderingContext2D;
   private texts: (FloatingText & { side: Side })[] = [];
   private bubbles = new BubbleHearts();
@@ -113,6 +115,8 @@ export class Overlay {
       }
     }
 
+    if (FOCUS === 'mirror') this.drawMirrorCursors(hands, w, h);
+
     this.clouds.draw(ctx, nowMs, w, h);
     this.bubbles.draw(ctx, nowMs, w, h);
 
@@ -170,5 +174,44 @@ export class Overlay {
     });
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * Mirror: a quiet hint of where the hand acts, instead of the skeleton. A small ring between
+   * thumb and index (where a pinch would write), a dot while writing (thumb + index only), the wipe area for a fist.
+   */
+  private drawMirrorCursors(hands: Record<Side, HandState>, w: number, h: number): void {
+    const ctx = this.ctx;
+    const M = CONFIG.mirror;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.shadowBlur = 4;
+    for (const side of ['left', 'right'] as Side[]) {
+      const hand = hands[side];
+      if (!hand.present || hand.landmarks.length < 21) continue;
+      const lm = hand.landmarks;
+      if (hand.fist) {
+        const r = Math.max(M.wipe.minRadius, hand.size * M.wipe.radius) * h;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(hand.palm.x * w, hand.palm.y * h, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (this.isWriting(side)) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(((lm[4].x + lm[8].x) / 2) * w, ((lm[4].y + lm[8].y) / 2) * h, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const x = ((lm[4].x + lm[8].x) / 2) * w;
+        const y = ((lm[4].y + lm[8].y) / 2) * h;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 }

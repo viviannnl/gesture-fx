@@ -95,7 +95,8 @@ body {
 body[data-focus='frame'] [data-show]:not([data-show~='frame']),
 body[data-focus='water'] [data-show]:not([data-show~='water']),
 body[data-focus='harmony'] [data-show]:not([data-show~='harmony']),
-body[data-focus='speech'] [data-show]:not([data-show~='speech']) {
+body[data-focus='speech'] [data-show]:not([data-show~='speech']),
+body[data-focus='mirror'] [data-show]:not([data-show~='mirror']) {
   display: none !important;
 }
 
@@ -149,6 +150,7 @@ kbd {
 .modes,
 .chip,
 .icon-btn,
+.text-btn,
 .panel,
 .chord-cell {
   background: var(--glass);
@@ -255,6 +257,59 @@ kbd {
 .icon-btn:active {
   transform: scale(0.94);
 }
+/* Mirror: small text buttons (Breathe is held, Clear is clicked). */
+.text-btn {
+  pointer-events: auto;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--pill);
+  font: 500 var(--text-sm) / 1 var(--sans);
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    color var(--fast) var(--ease-out),
+    border-color var(--fast) var(--ease-out),
+    transform var(--fast) var(--ease-out);
+}
+.text-btn:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+.text-btn:active {
+  transform: scale(0.96);
+  color: var(--accent);
+}
+
+/* Breath indicator: a dot that warms up while breath is heard. */
+.chip.breath {
+  align-items: center;
+}
+.chip.breath::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-subtle);
+  transition:
+    background-color var(--mid) var(--ease-out),
+    box-shadow var(--mid) var(--ease-out);
+}
+.chip.breath.on::before {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px oklch(0.86 0.045 80 / 0.18);
+}
+.chip.breath.off {
+  color: var(--text-subtle);
+}
+.chip.breath.off::before {
+  background: transparent;
+  border: 1px solid var(--text-subtle);
+}
+
 .icon-btn[aria-pressed='true'] {
   color: var(--accent);
 }
@@ -553,7 +608,7 @@ kbd {
 
 .picker {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   margin: 0 0 var(--sp-5);
   border-top: 1px solid var(--hairline);
   border-bottom: 1px solid var(--hairline);

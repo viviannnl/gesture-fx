@@ -13,7 +13,7 @@ shader passes), Tone.js. No backend.
   gesture bus so gestures can be simulated from the console.
 - `CONFIG.focus` (or `?focus=` in the URL) picks one feature while each is reworked:
   `'frame'` (current default: hand-frame effects), `'water'`, `'harmony'` (chords,
-  `src/audio/chords.ts`), `'speech'`. The old `'all'` focus (pinch ripples, right-hand lead
+  `src/audio/chords.ts`), `'speech'`, `'mirror'`. The old `'all'` focus (pinch ripples, right-hand lead
   scale, mic harmoniser, thumb+pinky mode cycling) was removed on request (2026-11-28). Backgrounds, segmentation, particles, freeze and the
   ASCII / liquid glass / liquid metal effects were removed on request (2026-11-26).
   Elements marked `data-show="<focus>"` in `index.html` only appear in that focus.
@@ -40,7 +40,21 @@ shader passes), Tone.js. No backend.
   edit its word list after changing `speech.words`/`pronounce`) through Web Audio, because
   speechSynthesis was silent in the user's own Chrome while working in Playwright's. TTS
   (`speech.ts`, with Chrome workarounds) is only the fallback for words without a clip.
+- Mirror (foggy mirror, added 2026-11-29): `render/fog.ts` keeps a 2D mask (alpha = fog
+  density, ~640 px long side, uploaded only when changed); breath adds uneven puffs on the mouth
+  (`tracking/face.ts`: MediaPipe FaceDetector/BlazeFace mouth keypoint, every 3rd frame, mirror
+  focus only; patch scaled by face size, falls back to `mirror.breath.centre` with no face), a pinch (thumb+index ONLY, own stricter thresholds `mirror.write.enter/exit` =
+  0.21/0.21 (she wants start and stop at the same value), midpoint of landmarks 4 and 8, smoothed) erases a thin line, a fist
+  (`hand.palm`, radius from hand size) erases soft stamps. `fxMirror` in post.glsl draws the fog
+  (scene blurred into the bloom targets by `Stage.renderBlur`, milky veil, grain, beads; big beads
+  only on sharp edges). Breath = `audio/breath.ts` (RMS over an adaptive floor + no pitch: pre-emphasised
+  autocorrelation "voicing" < 0.45 — spectral flatness didn't move for her breath on the MacBook mic;
+  hysteresis; first 3 s after the mic opens = warm-up, floor only (she saw false breath at start); a >5 s "breath" becomes room noise; mic opened with noise suppression off; unit-tested with synthetic
+  noise/voice). Not tuned on a real mic yet; debug panel (D) shows rms / voiced / floor.
+  Fallbacks: hold F or the Breathe button, G fogs all, R clears, mouse drag writes, Shift-drag
+  wipes. Mic levels on her MacBook: quiet room ~0.001 rms, hard blowing ~0.1 (2026-11-29); she
+  wants a gentle breath to be enough. Simulate hands by replacing `__gfx.gestures.update` and setting `hands.right` fields.
 - UI (2026-11-28 redesign): tokens at the top of `src/style.css` (warm neutral smoked glass, one
   champagne accent `--accent`, low-chroma hand tints `--left`/`--right`, serif for display text);
   canvas colours in `render/overlay.ts` mirror them. Module switcher = `[data-focus-link]` links
-  (main.ts keeps other URL params) and keys 1–4; switching reloads the page.
+  (main.ts keeps other URL params) and keys 1–5; switching reloads the page.

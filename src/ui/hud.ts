@@ -14,6 +14,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const BAR_MAX = 0.9;
 
 export class Hud {
+  /** Mirror: whether a hand is writing (the controller's pen state), for the debug panel. */
+  isWriting: (side: 'left' | 'right') => boolean = () => false;
   private root = $('hud');
   private toastEl = $('toast');
   private debugEl = $('debug');
@@ -61,13 +63,24 @@ export class Hud {
     $('chords').innerHTML = html;
   }
 
+  /** Mirror: the breath indicator (off = no microphone). */
+  private breathState = '';
+  setBreath(state: 'off' | 'idle' | 'on'): void {
+    if (state === this.breathState) return;
+    this.breathState = state;
+    const el = $('hud-breath');
+    el.textContent = state === 'off' ? 'Mic off' : state === 'on' ? 'Breathing' : 'Listening';
+    el.parentElement!.classList.toggle('on', state === 'on');
+    el.parentElement!.classList.toggle('off', state === 'off');
+  }
+
   /** Big centred label that fades out by itself. */
-  toast(title: string, sub = ''): void {
+  toast(title: string, sub = '', ms = 900): void {
     $('toast-title').textContent = title;
     $('toast-sub').textContent = sub;
     this.toastEl.classList.add('show');
     window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), 900);
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), ms);
   }
 
   flash(): void {
@@ -104,8 +117,8 @@ export class Hud {
     const dist = gestures.handsDistance;
     const H = CONFIG.gestures.handsDistance;
     this.debugEl.innerHTML =
-      handBlock(gestures.hands.left, 'l') +
-      handBlock(gestures.hands.right, 'r') +
+      handBlock(gestures.hands.left, 'l', this.isWriting('left')) +
+      handBlock(gestures.hands.right, 'r', this.isWriting('right')) +
       `<h3>TWO HANDS</h3>
        <div class="row"><span>dist</span>${bar(dist ?? 0, H.max * 1.2, false, [H.min, H.max])}<span class="num">${dist === null ? '--' : dist.toFixed(2)}</span></div>
        <div class="row"><span>intens.</span>${bar(gestures.intensity, 1, false, [])}<span class="num">${gestures.intensity.toFixed(2)}</span></div>
@@ -114,16 +127,30 @@ export class Hud {
   }
 }
 
-function handBlock(hand: HandState, cls: 'l' | 'r'): string {
+function handBlock(hand: HandState, cls: 'l' | 'r', writing: boolean): string {
   const title = `<h3 class="${cls}">${hand.side.toUpperCase()} HAND`;
   if (!hand.present) return `${title} <span class="dim">— not visible</span></h3>`;
   const P = CONFIG.gestures.pinch;
-  const flags = [hand.pinch ? `pinch:${hand.pinch}` : '', hand.fist ? 'FIST' : '', hand.open ? 'OPEN' : '', hand.pointing ? 'POINT' : '']
+  // The mirror writes with thumb + index only, on its own thresholds: show those, not the
+  // general pinch detector's (which would say "pinch" while the pen is still up).
+  const mirror = FOCUS === 'mirror';
+  const W = CONFIG.mirror.write;
+  const flags = [
+    mirror ? (writing ? 'WRITING' : '') : hand.pinch ? `pinch:${hand.pinch}` : '',
+    hand.fist ? (mirror ? 'FIST · wiping' : 'FIST') : '',
+    hand.open ? 'OPEN' : '',
+    hand.pointing ? 'POINT' : '',
+  ]
     .filter(Boolean)
     .join(' ');
   const rows = FINGERS.map(
     (f) =>
-      `<div class="row"><span>${f}</span>${bar(hand.pinchDist[f], BAR_MAX, hand.pinch === f, FOCUS === 'frame' && f === 'pinky' ? CONFIG.frame.switch.touch : [P.enter[f], P.exit[f]])}<span class="num">${hand.pinchDist[f].toFixed(2)}</span></div>`,
+      `<div class="row"><span>${f}</span>${bar(
+        hand.pinchDist[f],
+        BAR_MAX,
+        mirror ? f === 'index' && writing : hand.pinch === f,
+        mirror ? (f === 'index' ? [W.enter, W.exit] : []) : FOCUS === 'frame' && f === 'pinky' ? CONFIG.frame.switch.touch : [P.enter[f], P.exit[f]],
+      )}<span class="num">${hand.pinchDist[f].toFixed(2)}</span></div>`,
   ).join('');
   const curl = FINGERS.map((f) => hand.curl[f].toFixed(2)).join(' ');
   const C = CONFIG.gestures.curl;

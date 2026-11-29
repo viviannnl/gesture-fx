@@ -1,4 +1,5 @@
-// Pass 2: the water (water focus), then the effect inside the hand frame.
+// Pass 2: the water (water focus) or the foggy mirror (mirror focus), then the effect inside
+// the hand frame.
 // vUv is screen space with y up.
 
 varying vec2 vUv;
@@ -25,6 +26,96 @@ uniform int uFrame2Fx;
 
 vec3 scene(vec2 uv) {
   return texture2D(uScene, clamp(uv, 0.001, 0.999)).rgb;
+}
+
+// ---------------------------------------------------------------------------------
+// 2. Foggy mirror: condensation over the reflection. The fog mask (render/fog.ts, alpha =
+// density) says where the glass is fogged; fogged glass shows a blurred, milky, faintly
+// grainy reflection with tiny beads of water, and the edges of anything written or wiped
+// collect bigger beads. Clear glass shows the reflection sharp.
+
+uniform float uMirrorOn;
+uniform sampler2D uFog;
+uniform vec2 uFogTexel;
+uniform sampler2D uBlur; // the scene, shrunk and blurred
+
+float fogAt(vec2 uv) {
+  return texture2D(uFog, uv).a;
+}
+
+// Fog density and "edge-ness" (where fog meets cleared glass) at a point.
+vec2 fogAndEdge(vec2 uv) {
+  float d = fogAt(uv);
+  vec2 e = uFogTexel * 1.5;
+  vec2 grad = vec2(fogAt(uv + vec2(e.x, 0.0)) - fogAt(uv - vec2(e.x, 0.0)), fogAt(uv + vec2(0.0, e.y)) - fogAt(uv - vec2(0.0, e.y)));
+  return vec2(d, smoothstep(0.1, 0.35, length(grad)) * smoothstep(0.02, 0.2, d));
+}
+
+// One layer of water beads on a grid of `cells` per screen height. Whether a cell has a bead
+// depends on the fog at the bead's centre: chance = fogChance * fog + edgeChance * edge.
+// Returns xy = lens offset (uv), z = bead coverage, w = highlight minus rim shadow.
+vec4 beads(vec2 uv, float cells, float fogChance, float edgeChance, float sizeMin, float sizeMax) {
+  vec2 p = vec2(uv.x * uAspect, uv.y) * cells;
+  vec2 id = floor(p);
+  vec2 f = fract(p) - 0.5;
+  vec2 c = (hash22(id + 3.1) - 0.5) * 0.45;
+  vec2 centre = (id + 0.5 + c) / cells;
+  vec2 fe = fogAndEdge(vec2(centre.x / uAspect, centre.y));
+  float chance = fogChance * smoothstep(0.15, 0.7, fe.x) + edgeChance * fe.y;
+  if (hash21(id + 11.0) > chance) return vec4(0.0);
+  float r = mix(sizeMin, sizeMax, hash21(id + 7.7));
+  vec2 q = (f - c) / r;
+  float l2 = dot(q, q);
+  if (l2 > 1.0) return vec4(0.0);
+  float cover = smoothstep(1.0, 0.7, l2);
+  // A bead is a tiny lens: it shows the reflection flipped and squeezed.
+  vec2 off = -q * r / cells * vec2(1.0 / uAspect, 1.0) * 1.6;
+  // Light from above-left: a bright dot there and a soft dark rim below-right.
+  float hi = smoothstep(0.35, 0.0, length(q - vec2(-0.35, 0.4)));
+  float rim = smoothstep(0.55, 1.0, l2) * smoothstep(-0.2, 0.6, dot(normalize(q + 1e-4), vec2(0.6, -0.8)));
+  return vec4(off, cover, hi - rim * 0.35);
+}
+
+vec3 fxMirror(vec2 uv) {
+  vec3 sharp = scene(uv);
+  vec3 blurred = texture2D(uBlur, uv).rgb;
+  float d = fogAt(uv);
+
+  // Fog is never even: soft cloudy variation, plus fine grain from countless tiny droplets.
+  vec2 p = vec2(uv.x * uAspect, uv.y);
+  float cloud = fbm(p * 4.0 + 3.7);
+  float dens = clamp(d * (0.85 + 0.3 * cloud), 0.0, 1.0);
+  // Reaches full cover well before the mask is saturated: fog looks heavy quickly.
+  dens = smoothstep(0.0, 0.65, dens);
+  float grain = hash21(floor(p * uResolution.y / uPixelScale / 1.5)) - 0.5;
+
+  // Fogged glass scatters light: a dense, milky, slightly cool veil. The reflection behind it is
+  // only a blurred, washed-out hint (low contrast), so fog reads even against a white wall.
+  vec3 milk = vec3(0.86, 0.88, 0.9);
+  float l = luma(blurred);
+  vec3 washed = mix(vec3(l), blurred, 0.45);          // less colour
+  washed = mix(vec3(0.6), washed, 0.4);               // less contrast
+  vec3 fogCol = mix(washed, milk * (0.8 + 0.22 * l), 0.75);
+  fogCol += grain * 0.04;
+
+  vec3 col = mix(sharp, fogCol, dens * 0.98);
+
+  // Beads: small ones scattered through the fog, bigger ones along cleared edges.
+  // Small ones are faint (mostly a glint), so the fog reads as frosted, not dirty.
+  vec4 small = beads(uv, 150.0, 0.09, 0.0, 0.1, 0.22);
+  vec4 big = beads(uv, 62.0, 0.012, 0.75, 0.18, 0.4);
+  for (int i = 0; i < 2; i++) {
+    vec4 b = i == 0 ? small : big;
+    if (b.z <= 0.0) continue;
+    vec3 lens = mix(scene(uv + b.xy), fogCol, 0.25);
+    col = mix(col, lens, b.z * (i == 0 ? 0.25 : 0.8));
+    col += b.w * b.z * (i == 0 ? 0.3 : 0.24);
+  }
+
+  // The glass itself, fogged or not: a faint cool tint and a soft diagonal sheen.
+  col *= vec3(0.985, 0.995, 1.005);
+  col += smoothstep(0.35, 0.0, abs(uv.x - uv.y * 0.6 - 0.2)) * 0.025;
+  return col;
 }
 
 // ---------------------------------------------------------------------------------
@@ -294,7 +385,7 @@ vec3 drawFrame(vec3 col, vec2 uv, float d, float alpha, int fx) {
 
 void main() {
   vec2 uv = vUv;
-  vec3 col = uWaterOn > 0.5 ? fxWater(uv) : scene(uv);
+  vec3 col = uWaterOn > 0.5 ? fxWater(uv) : uMirrorOn > 0.5 ? fxMirror(uv) : scene(uv);
 
   if (uFrameAlpha > 0.0) {
     float d = frameDistance(vUv, uFrame[0], uFrame[1], uFrame[2], uFrame[3]);
