@@ -358,7 +358,7 @@ export const CONFIG = {
     },
     /** Pinch writing: stroke width, and how much the pen point is smoothed (0 = none, 0.9 = heavy). */
     write: {
-      width: 0.02,
+      width: 0.032,
       smoothing: 0.5,
       /** Only thumb + index writes, with its own, stricter thresholds than other modules
        *  (thumb-to-index distance ÷ hand size): pen down below `enter`, up above `exit`. */
